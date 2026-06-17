@@ -1,0 +1,1253 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HMD / GoodLife 001 藍牙 GATT 血糖管理系統</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com/"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        gl: {
+                            50: '#f0fdf4',
+                            100: '#dcfce7',
+                            500: '#16a34a', // GoodLife 綠
+                            600: '#15803d',
+                            700: '#166534',
+                        },
+                        hmd: {
+                            50: '#f0f9ff',
+                            500: '#0284c7', // HMD 藍
+                            600: '#0369a1',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&family=Fira+Code:wght@400;500&display=swap');
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #f8fafc;
+        }
+        .font-mono-custom {
+            font-family: 'Fira Code', 'Courier New', Courier, monospace;
+        }
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="min-h-screen text-slate-800 pb-12">
+
+    <!-- 頂部導覽列 -->
+    <header class="bg-gradient-to-r from-emerald-700 via-teal-700 to-sky-700 text-white shadow-lg">
+        <div class="max-w-7xl mx-auto px-4 py-4 flex flex-col md:flex-row justify-between items-center gap-4">
+            <div class="flex items-center gap-3">
+                <div class="bg-white/10 p-2 rounded-xl">
+                    <svg class="w-8 h-8 text-emerald-300 fill-current animate-pulse" viewBox="0 0 24 24">
+                        <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-xl font-bold tracking-wider flex items-center gap-2">
+                        GoodLife 001 / HMD 
+                        <span class="text-xs bg-emerald-500/30 text-emerald-200 px-2 py-0.5 rounded border border-emerald-500/50 font-normal">GATT SDK v2.2</span>
+                    </h1>
+                    <p class="text-xs text-emerald-100">支援標準 AC/PC/QC 事件標籤區分與醫學級統計排除系統</p>
+                </div>
+            </div>
+            
+            <div class="flex flex-wrap items-center gap-3">
+                <!-- 虛擬/實體連線切換器 -->
+                <div class="flex items-center bg-black/20 px-3 py-1.5 rounded-full border border-white/10">
+                    <span class="text-xs mr-2 text-emerald-200">虛擬模擬器</span>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" id="simulator-toggle" class="sr-only peer" checked>
+                        <div class="w-9 h-5 bg-emerald-950 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
+                    </label>
+                </div>
+
+                <!-- 藍牙連線按鈕 -->
+                <button id="btn-connect" class="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white font-bold px-5 py-2 rounded-xl shadow-md transition-all text-sm active:scale-95">
+                    <svg id="ble-icon" class="w-4 h-4 fill-current animate-bounce" viewBox="0 0 24 24">
+                        <path d="M14.83 12l-4.83-4.83V12h4.83zm.59 1.41l-5.42 5.42v-4.83l5.42-.59zM11 2.06c.21 0 .42.06.6.18l6.32 4.74a1.002 1.002 0 0 1 .1 1.52L13.14 13l4.88 4.88c.36.36.43.91.2 1.35s-.71.69-1.2.59l-6.02-.6V21c0 .55-.45 1-1 1s-1-.45-1-1v-6.38L4.71 19.3a1.003 1.003 0 0 1-1.42-1.42L8.59 13 3.3 7.71a1.003 1.003 0 0 1 1.42-1.42L9 11.38V3c0-.55.45-1 1-1c.34 0 .68.12.9-.32l.1-.62zM11 4.15v4.83L6.17 4.15H11z"/>
+                    </svg>
+                    <span id="btn-connect-text">連線 GoodLife 001</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主要內容區 -->
+    <main class="max-w-7xl mx-auto px-4 mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <!-- 左側面板：GATT 資訊、安全配對模擬、RACP 指令 (5 cols) -->
+        <section class="lg:col-span-5 flex flex-col gap-6">
+            
+            <!-- GoodLife 設備 GATT 連線資訊 -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                <div class="flex justify-between items-center border-b border-slate-100 pb-3">
+                    <h3 class="font-bold text-base text-slate-700 flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-slate-300" id="status-dot"></span>
+                        設備連線狀態
+                    </h3>
+                    <div class="flex items-center gap-2">
+                        <!-- 電量顯示 -->
+                        <div id="battery-zone" class="hidden flex items-center gap-1.5 bg-slate-100 px-2.5 py-1 rounded-full text-xs text-slate-600">
+                            <span class="font-semibold" id="battery-val">--%</span>
+                            <svg class="w-4 h-4 text-emerald-500 fill-current" viewBox="0 0 24 24"><path d="M16 20H8V6h8v14zm1.5-16.5h-1.75V2.5c0-.83-.67-1.5-1.5-1.5h-2.5c-.83 0-1.5.67-1.5 1.5v1H6.5C5.67 4 5 4.67 5 5.5v15c0 .83.67 1.5 1.5 1.5h11c.83 0 1.5-.67 1.5-1.5v-15c0-.83-.67-1.5-1.5-1.5z"/></svg>
+                        </div>
+                        <span id="ble-badge" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-gray-100 text-gray-500">未連線</span>
+                    </div>
+                </div>
+                <div class="mt-4 space-y-2.5 text-xs">
+                    <div class="flex justify-between">
+                        <span class="text-slate-400">連線目標名稱：</span>
+                        <span class="font-semibold text-slate-700 font-mono-custom">"HMD BIOMEDICAL" / "GoodLife 001"</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-400">目前連線名稱：</span>
+                        <span id="device-name" class="font-medium text-slate-600">-</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-400">配對綁定狀態：</span>
+                        <span id="binding-status" class="font-semibold text-red-500">未綁定 (Unbound)</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-400">加密通道安全：</span>
+                        <span class="font-mono-custom text-[10px] bg-slate-100 px-1.5 py-0.5 rounded text-emerald-600">AES-128 Bit Link Key</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- GL001 實機模擬：隨機 6 位數配對視窗 -->
+            <div id="pairing-simulator-box" class="hidden bg-gradient-to-br from-slate-800 to-slate-900 rounded-2xl shadow-xl p-5 border border-slate-700 text-white">
+                <div class="flex justify-between items-center border-b border-slate-700 pb-3 mb-4">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping"></span>
+                        <h4 class="font-bold text-sm text-amber-400">GoodLife 001 螢幕模擬器</h4>
+                    </div>
+                    <span class="text-[10px] bg-slate-700 px-2 py-0.5 rounded text-slate-300">液晶顯示器</span>
+                </div>
+
+                <!-- 模擬血糖儀螢幕 -->
+                <div class="bg-emerald-950/80 border-2 border-emerald-500/30 rounded-xl p-4 text-center my-2 font-mono-custom shadow-inner">
+                    <p class="text-xs text-emerald-400 tracking-wider mb-1">PAIRING KEY</p>
+                    <p id="meter-lcd-pin" class="text-4xl font-bold tracking-widest text-emerald-300 animate-pulse">------</p>
+                    <p class="text-[9px] text-emerald-500 mt-2">請在下方彈出的 Android 原生視窗中輸入此密碼</p>
+                </div>
+
+                <!-- 模擬手機彈出 Android 原生配對輸入框 -->
+                <div id="phone-pairing-alert" class="mt-4 bg-slate-700 rounded-xl p-3 border border-slate-600">
+                    <p class="text-xs font-bold text-slate-200 mb-2 flex items-center gap-1">
+                        <svg class="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+                        藍牙配對要求 (系統彈窗)
+                    </p>
+                    <p class="text-[10px] text-slate-300 mb-3">請輸入「GoodLife 001」螢幕上顯示的配對密鑰以建立安全綁定：</p>
+                    <div class="flex gap-2">
+                        <input type="text" id="phone-pin-input" maxlength="6" placeholder="輸入 6 位數字" class="flex-1 bg-slate-900 border border-slate-600 text-white rounded-lg px-3 py-2 text-xs font-mono-custom tracking-widest text-center focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <button onclick="submitSimulatedPin()" class="bg-blue-500 hover:bg-blue-600 text-white font-bold text-xs px-4 py-2 rounded-lg transition-all active:scale-95">
+                            配對
+                        </button>
+                    </div>
+                    <p id="pairing-error-msg" class="text-[10px] text-red-400 mt-2 hidden">⚠️ 配對碼錯誤，請重新確認！</p>
+                </div>
+            </div>
+
+            <!-- RACP (Record Access Control Point) 控制面板 -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                <div class="flex items-center gap-2 border-b border-slate-100 pb-3 mb-4">
+                    <div class="bg-emerald-50 p-1.5 rounded-lg text-emerald-600">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"/></svg>
+                    </div>
+                    <h3 class="font-bold text-base text-slate-700">RACP 歷史紀錄讀取 (0x2A52)</h3>
+                </div>
+                
+                <p class="text-xs text-slate-500 mb-4 leading-relaxed">
+                    寫入 RACP 時會強制觸發安全綁定。讀取下來的數據會根據 **0x2A18 (Measurement)** 與 **0x2A34 (Context)** 分類為 AC、PC 或 QC。
+                </p>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <button onclick="sendRACPCommand(1, 1)" id="btn-racp-all" class="bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-bold py-3 px-2 rounded-xl transition-all flex flex-col items-center gap-1 active:scale-95">
+                        <span class="font-mono-custom text-[10px] text-emerald-500">0x0101</span>
+                        <span>讀取所有紀錄</span>
+                    </button>
+                    <button onclick="sendRACPCommand(1, 6)" id="btn-racp-first" class="bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold py-3 px-2 rounded-xl transition-all flex flex-col items-center gap-1 active:scale-95">
+                        <span class="font-mono-custom text-[10px] text-slate-400">0x0106</span>
+                        <span>讀取第一筆紀錄</span>
+                    </button>
+                    <button onclick="sendRACPCommand(1, 5)" id="btn-racp-last" class="bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold py-3 px-2 rounded-xl transition-all flex flex-col items-center gap-1 active:scale-95">
+                        <span class="font-mono-custom text-[10px] text-slate-400">0x0105</span>
+                        <span>讀取最後一筆紀錄</span>
+                    </button>
+                    <button onclick="sendRACPCommand(2, 1)" class="bg-red-50 hover:bg-red-100 border border-red-100 text-red-700 text-xs font-bold py-3 px-2 rounded-xl transition-all flex flex-col items-center gap-1 active:scale-95">
+                        <span class="font-mono-custom text-[10px] text-red-400">0x0201</span>
+                        <span>清除儀器全部紀錄</span>
+                    </button>
+                </div>
+
+                <!-- 手動連續量測與 QC 測試模擬區 -->
+                <div id="sim-trigger-zone" class="mt-4 p-3 bg-amber-50 rounded-xl border border-amber-200">
+                    <div class="flex justify-between items-center mb-2 border-b border-amber-200/50 pb-1.5">
+                        <span class="text-xs text-amber-800 font-bold flex items-center gap-1">
+                            <span class="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>
+                            實機量測與校正模擬
+                        </span>
+                        <span class="text-[10px] text-amber-600 font-mono-custom">GATT Notify</span>
+                    </div>
+                    <div class="space-y-2">
+                        <div class="grid grid-cols-2 gap-2">
+                            <button onclick="triggerHMDNotify(118, 'AC', 'Capillary Whole blood', 1)" class="bg-white hover:bg-amber-100 text-amber-800 border border-amber-300 text-[11px] py-1.5 px-2 rounded font-medium shadow-sm transition-colors">
+                                模擬餐前 (AC) 118
+                            </button>
+                            <button onclick="triggerHMDNotify(205, 'PC', 'Capillary Whole blood', 1)" class="bg-white hover:bg-amber-100 text-amber-800 border border-amber-300 text-[11px] py-1.5 px-2 rounded font-medium shadow-sm transition-colors">
+                                模擬餐後 (PC) 205
+                            </button>
+                        </div>
+                        <button onclick="triggerHMDNotify(120, 'QC', 'Control Solution', 10)" class="w-full bg-gradient-to-r from-purple-50 to-indigo-50 hover:from-purple-100 hover:to-indigo-100 text-indigo-900 border border-indigo-200 text-[11px] py-2 px-2 rounded font-bold shadow-sm transition-all flex justify-center items-center gap-1.5">
+                            <svg class="w-3.5 h-3.5 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"/></svg>
+                            模擬品管液測試校正 (QC / 120 mg/dL)
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 手動補錄數據 (同樣支援 AC/PC/QC) -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                <h3 class="font-bold text-base text-slate-700 border-b border-slate-100 pb-3 mb-4">手動補錄數據</h3>
+                <form id="manual-form" onsubmit="handleManualSubmit(event)" class="space-y-3.5">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-500 mb-1">血糖數值 (mg/dL)</label>
+                        <div class="relative">
+                            <input type="number" id="manual-glucose" min="20" max="600" required class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold text-sm text-slate-700" placeholder="例如: 110">
+                            <span class="absolute right-4 top-2 text-xs text-slate-400 font-medium">mg/dL</span>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-500 mb-1">量測時段 / 事件標籤</label>
+                        <select id="manual-period" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                            <option value="AC" selected>餐前 (AC)</option>
+                            <option value="PC">餐後 (PC)</option>
+                            <option value="Fasting">空腹 (Fasting)</option>
+                            <option value="Bedtime">睡前 (Bedtime)</option>
+                            <option value="QC">品管液測試 (QC)</option>
+                            <option value="General">隨機量測 (General)</option>
+                        </select>
+                    </div>
+                    <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 rounded-xl transition-all shadow-sm text-xs">
+                        確認新增數據
+                    </button>
+                </form>
+            </div>
+
+        </section>
+
+        <!-- 右側面板：系統日誌、即時監控、趨勢與數據日誌 (7 cols) -->
+        <section class="lg:col-span-7 flex flex-col gap-6">
+            
+            <!-- 藍牙 GATT 封包日誌 & 解析器 -->
+            <div class="bg-slate-800 text-slate-100 rounded-2xl shadow-lg p-5">
+                <div class="flex justify-between items-center border-b border-slate-700 pb-3 mb-3">
+                    <h3 class="font-bold text-sm text-sky-400 flex items-center gap-2">
+                        <span class="flex h-2 w-2 relative">
+                            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75"></span>
+                            <span class="relative inline-flex rounded-full h-2 w-2 bg-sky-500"></span>
+                        </span>
+                        GATT 藍牙加密通訊日誌
+                    </h3>
+                    <button onclick="clearGattLog()" class="text-[10px] text-slate-400 hover:text-slate-200 border border-slate-600 px-2 py-1 rounded">
+                        清除 Log
+                    </button>
+                </div>
+
+                <div id="gatt-log-box" class="bg-slate-900 rounded-xl p-3.5 h-44 overflow-y-auto font-mono-custom text-[11px] space-y-2 custom-scrollbar">
+                    <div class="text-slate-500">[SYSTEM] 系統就緒。支援 GoodLife 001 的 AES-128 Bit 安全配對。</div>
+                </div>
+            </div>
+
+            <!-- 四大數據指標卡片 (自動排除 QC 數據以確保 TIR 與平均血糖準確性) -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-col justify-between">
+                    <span class="text-xs text-slate-400 font-medium">最新血糖值</span>
+                    <div class="mt-2 flex items-baseline gap-1">
+                        <span id="stat-latest" class="text-3xl font-extrabold text-emerald-600">-</span>
+                        <span class="text-xs text-slate-400 font-bold">mg/dL</span>
+                    </div>
+                    <span id="stat-latest-time" class="text-[10px] text-slate-400 mt-2 truncate">-</span>
+                </div>
+
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-col justify-between">
+                    <span class="text-xs text-slate-400 font-medium">真實人體筆數</span>
+                    <div class="mt-2 flex items-baseline gap-1">
+                        <span id="stat-total-count" class="text-3xl font-extrabold text-slate-700 font-mono-custom">0</span>
+                        <span class="text-xs text-slate-400 font-bold">筆</span>
+                    </div>
+                    <span class="text-[9px] text-indigo-500 mt-2">已排除 QC 數據</span>
+                </div>
+
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-col justify-between">
+                    <span class="text-xs text-slate-400 font-medium">平均血糖值</span>
+                    <div class="mt-2 flex items-baseline gap-1">
+                        <span id="stat-avg" class="text-3xl font-extrabold text-slate-700">-</span>
+                        <span class="text-xs text-slate-400 font-bold">mg/dL</span>
+                    </div>
+                    <span id="stat-avg-status" class="text-[10px] font-semibold mt-2">-</span>
+                </div>
+
+                <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-col justify-between">
+                    <span class="text-xs text-slate-400 font-medium">目標達標率 (TIR)</span>
+                    <div class="mt-2 flex items-baseline gap-1">
+                        <span id="stat-in-range" class="text-3xl font-extrabold text-emerald-600">-%</span>
+                    </div>
+                    <span class="text-[10px] text-slate-400 mt-2">目標 70-140 mg/dL</span>
+                </div>
+            </div>
+
+            <!-- 圖表分析 -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="font-bold text-base text-slate-700">血糖變化趨勢圖 (自動隱藏 QC)</h3>
+                    <div class="flex bg-slate-100 p-1 rounded-lg text-xs font-semibold">
+                        <button onclick="setChartRange(7)" id="range-7" class="px-3 py-1.5 rounded-md bg-white text-emerald-600 shadow-sm transition-all">7天</button>
+                        <button onclick="setChartRange(14)" id="range-14" class="px-3 py-1.5 rounded-md text-slate-500 hover:text-slate-700 transition-all">14天</button>
+                        <button onclick="setChartRange(30)" id="range-30" class="px-3 py-1.5 rounded-md text-slate-500 hover:text-slate-700 transition-all">30天</button>
+                    </div>
+                </div>
+                <div class="relative w-full h-64">
+                    <canvas id="glucoseChart"></canvas>
+                </div>
+            </div>
+
+            <!-- 歷史紀錄日誌 -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+                <div class="flex flex-col sm:flex-row justify-between sm:items-center gap-3 border-b border-slate-100 pb-4 mb-4">
+                    <h3 class="font-bold text-base text-slate-700">GoodLife 同步明細</h3>
+                    
+                    <div class="flex flex-wrap gap-1.5">
+                        <button onclick="filterRecords('All')" class="btn-filter px-3 py-1 rounded-full text-xs font-medium bg-emerald-500 text-white" data-filter="All">全部</button>
+                        <button onclick="filterRecords('AC')" class="btn-filter px-3 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200" data-filter="AC">餐前 (AC)</button>
+                        <button onclick="filterRecords('PC')" class="btn-filter px-3 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200" data-filter="PC">餐後 (PC)</button>
+                        <button onclick="filterRecords('QC')" class="btn-filter px-3 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200" data-filter="QC">品管測試 (QC)</button>
+                        <button onclick="filterRecords('Fasting')" class="btn-filter px-3 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200" data-filter="Fasting">空腹</button>
+                    </div>
+                </div>
+
+                <div class="overflow-y-auto max-h-80 custom-scrollbar pr-1">
+                    <table class="w-full text-left text-sm">
+                        <thead>
+                            <tr class="text-slate-400 font-semibold border-b border-slate-100">
+                                <th class="pb-3 pl-2">序號/時間</th>
+                                <th class="pb-3">狀態時段</th>
+                                <th class="pb-3">血糖數值</th>
+                                <th class="pb-3">測試樣本來源</th>
+                                <th class="pb-3 text-right pr-2">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="record-tbody" class="divide-y divide-slate-100">
+                            <!-- 動態渲染 -->
+                        </tbody>
+                    </table>
+                    
+                    <div id="empty-state" class="hidden flex flex-col items-center justify-center py-12 text-slate-400">
+                        <svg class="w-12 h-12 stroke-current mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                        <p class="text-sm">尚未與 GoodLife 同步任何歷史紀錄。</p>
+                    </div>
+                </div>
+            </div>
+
+        </section>
+
+    </main>
+
+    <!-- 提示框 -->
+    <div id="toast" class="fixed bottom-5 right-5 z-50 bg-slate-800 text-white text-sm px-5 py-3.5 rounded-xl shadow-lg transform translate-y-10 opacity-0 transition-all duration-300 pointer-events-none flex items-center gap-2">
+        <span id="toast-text">提示訊息</span>
+    </div>
+
+    <script>
+        // --- 核心狀態管理 ---
+        let records = [];
+        let filteredPeriod = 'All';
+        let chartDaysRange = 7;
+        let chartInstance = null;
+
+        // --- 藍牙 GATT UUID 定義 (GoodLife 001 標準安全規範) ---
+        const GLUCOSE_SERVICE_UUID = '00001808-0000-1000-8000-00805f9b34fb';
+        const GLUCOSE_MEASUREMENT_UUID = '00002a18-0000-1000-8000-00805f9b34fb';
+        const GLUCOSE_CONTEXT_UUID = '00002a34-0000-1000-8000-00805f9b34fb';
+        const RACP_UUID = '00002a52-0000-1000-8000-00805f9b34fb';
+        const BATTERY_SERVICE_UUID = '0000180f-0000-1000-8000-00805f9b34fb';
+        const BATTERY_LEVEL_UUID = '00002a19-0000-1000-8000-00805f9b34fb';
+
+        let bleDevice = null;
+        let gattServer = null;
+        let characteristics = {};
+        
+        // 模擬器配對狀態
+        let isSimulatorEnabled = true;
+        let isSimulatedBound = false;
+        let simulatedPasskey = "";
+        let pendingRACPTask = null; 
+
+        // --- DOM Elements ---
+        const btnConnect = document.getElementById('btn-connect');
+        const btnConnectText = document.getElementById('btn-connect-text');
+        const bleBadge = document.getElementById('ble-badge');
+        const deviceNameEl = document.getElementById('device-name');
+        const bindingStatus = document.getElementById('binding-status');
+        const statusDot = document.getElementById('status-dot');
+        const simTriggerZone = document.getElementById('sim-trigger-zone');
+        const simulatorToggle = document.getElementById('simulator-toggle');
+        const gattLogBox = document.getElementById('gatt-log-box');
+        const batteryZone = document.getElementById('battery-zone');
+        const batteryVal = document.getElementById('battery-val');
+        const toast = document.getElementById('toast');
+        const toastText = document.getElementById('toast-text');
+        
+        // 模擬器液晶螢幕與配對框
+        const pairingSimBox = document.getElementById('pairing-simulator-box');
+        const meterLcdPin = document.getElementById('meter-lcd-pin');
+        const phonePairingAlert = document.getElementById('phone-pairing-alert');
+        const phonePinInput = document.getElementById('phone-pin-input');
+        const pairingErrorMsg = document.getElementById('pairing-error-msg');
+
+        // 初始化
+        window.addEventListener('DOMContentLoaded', () => {
+            const cache = localStorage.getItem('gl_glucose_records');
+            if (cache) {
+                records = JSON.parse(cache);
+            } else {
+                generateGLMockData();
+            }
+
+            updateUI();
+
+            // 模擬器開關
+            simulatorToggle.addEventListener('change', (e) => {
+                isSimulatorEnabled = e.target.checked;
+                simTriggerZone.style.display = isSimulatorEnabled ? 'block' : 'none';
+                if (!isSimulatorEnabled) {
+                    pairingSimBox.classList.add('hidden');
+                    if (bleDevice && bleDevice.name.includes("模擬器")) {
+                        disconnectBluetooth();
+                    }
+                }
+            });
+
+            // 連線按鈕
+            btnConnect.addEventListener('click', handleConnectionClick);
+        });
+
+        // --- GATT 通訊日誌 ---
+        function logGatt(message, type = 'system') {
+            const now = new Date();
+            const timeStr = now.toTimeString().split(' ')[0] + '.' + String(now.getMilliseconds()).padStart(3, '0');
+            
+            let colorClass = 'text-slate-400';
+            let prefix = '[SYS]';
+
+            if (type === 'tx') {
+                colorClass = 'text-yellow-400';
+                prefix = '-> [TX]';
+            } else if (type === 'rx') {
+                colorClass = 'text-cyan-400';
+                prefix = '<- [RX]';
+            } else if (type === 'err') {
+                colorClass = 'text-rose-400 font-bold';
+                prefix = '[ERR]';
+            } else if (type === 'success') {
+                colorClass = 'text-emerald-400 font-medium';
+                prefix = '[OK]';
+            } else if (type === 'sec') {
+                colorClass = 'text-amber-400 font-bold';
+                prefix = '[SEC]';
+            }
+
+            const logLine = document.createElement('div');
+            logLine.className = `${colorClass}`;
+            logLine.innerHTML = `<span class="text-slate-500">${timeStr}</span> ${prefix} ${message}`;
+            
+            gattLogBox.appendChild(logLine);
+            gattLogBox.scrollTop = gattLogBox.scrollHeight;
+        }
+
+        function clearGattLog() {
+            gattLogBox.innerHTML = '<div class="text-slate-500">// 加密日誌已清除</div>';
+        }
+
+        function showToast(message, type = 'info') {
+            toastText.textContent = message;
+            toast.className = "fixed bottom-5 right-5 z-50 text-white text-sm px-5 py-3.5 rounded-xl shadow-lg transform transition-all duration-300 flex items-center gap-2";
+            if (type === 'error') {
+                toast.classList.add('bg-red-600');
+            } else if (type === 'success') {
+                toast.classList.add('bg-emerald-600');
+            } else {
+                toast.classList.add('bg-slate-800');
+            }
+            
+            toast.classList.remove('translate-y-10', 'opacity-0');
+            toast.classList.add('translate-y-0', 'opacity-100');
+            
+            setTimeout(() => {
+                toast.classList.remove('translate-y-0', 'opacity-100');
+                toast.classList.add('translate-y-10', 'opacity-0');
+            }, 3000);
+        }
+
+        // --- 連線管理 ---
+        function handleConnectionClick() {
+            if (bleDevice && bleDevice.gatt.connected) {
+                disconnectBluetooth();
+            } else {
+                if (isSimulatorEnabled) {
+                    connectSimulatedDevice();
+                } else {
+                    connectRealGLDevice();
+                }
+            }
+        }
+
+        // 模擬器連線
+        function connectSimulatedDevice() {
+            logGatt("正在廣播搜尋符合 GLP Profile (0x1808) 設備...", "system");
+            btnConnectText.textContent = "搜尋中...";
+
+            setTimeout(() => {
+                bleDevice = {
+                    name: "GoodLife 001 (模擬器)",
+                    gatt: { connected: true }
+                };
+
+                updateUIAfterConnect();
+                logGatt("GATT 連線成功。目前尚未進行安全綁定，特徵值讀取已被限制。", "sec");
+                
+                // 模擬讀取電量
+                setTimeout(() => {
+                    batteryZone.classList.remove('hidden');
+                    batteryVal.textContent = "92%";
+                    logGatt("Battery Level: 92% (未加密連線讀取)", "rx");
+                }, 800);
+
+                showToast("成功連線至虛擬 GoodLife 001", "success");
+            }, 1000);
+        }
+
+        // 實體連線 (Web Bluetooth)
+        async function connectRealGLDevice() {
+            if (!navigator.bluetooth) {
+                showToast("當前瀏覽器不支援 Web Bluetooth，請包裝為 APK 或更換 Chrome 測試", "error");
+                logGatt("設備不支援 navigator.bluetooth API", "err");
+                return;
+            }
+
+            try {
+                logGatt("開啟系統藍牙廣播搜尋... 尋找名稱：\"GoodLife 001\" 或 \"HMD BIOMEDICAL\"", "system");
+                btnConnectText.textContent = "搜尋中...";
+
+                bleDevice = await navigator.bluetooth.requestDevice({
+                    filters: [
+                        { name: "GoodLife 001" },
+                        { name: "HMD BIOMEDICAL" }
+                    ],
+                    optionalServices: [GLUCOSE_SERVICE_UUID, BATTERY_SERVICE_UUID]
+                });
+
+                logGatt(`選定設備: ${bleDevice.name}，發起 GATT 安全連線握手...`, "system");
+                bleDevice.addEventListener('gattserverdisconnected', onBluetoothDisconnected);
+                
+                gattServer = await bleDevice.gatt.connect();
+                logGatt("GATT 服務連線就緒。準備解析 0x1808 血糖服務...", "success");
+
+                // 取得 Services
+                const glucoseService = await gattServer.getPrimaryService(GLUCOSE_SERVICE_UUID);
+                characteristics.measurement = await glucoseService.getCharacteristic(GLUCOSE_MEASUREMENT_UUID);
+                characteristics.context = await glucoseService.getCharacteristic(GLUCOSE_CONTEXT_UUID);
+                characteristics.racp = await glucoseService.getCharacteristic(RACP_UUID);
+
+                // 註冊 Notify/Indicate 監聽
+                await characteristics.measurement.startNotifications();
+                characteristics.measurement.addEventListener('characteristicvaluechanged', handleGlucoseMeasurementNotify);
+
+                await characteristics.context.startNotifications();
+                characteristics.context.addEventListener('characteristicvaluechanged', handleGlucoseContextNotify);
+
+                await characteristics.racp.startNotifications();
+                characteristics.racp.addEventListener('characteristicvaluechanged', handleRACPIndication);
+
+                updateUIAfterConnect();
+                showToast("實體設備連線成功，準備寫入 RACP 觸發配對！", "success");
+
+            } catch (error) {
+                logGatt(`連線失敗: ${error.message}`, "err");
+                showToast("藍牙連線失敗", "error");
+                disconnectBluetooth();
+            }
+        }
+
+        function updateUIAfterConnect() {
+            bleBadge.textContent = "已連線";
+            bleBadge.className = "px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-600";
+            deviceNameEl.textContent = bleDevice.name;
+            statusDot.className = "w-2 h-2 rounded-full bg-emerald-500 animate-pulse";
+            btnConnectText.textContent = "中斷連線";
+            btnConnect.className = "flex items-center gap-2 bg-red-500 hover:bg-red-600 text-white font-bold px-5 py-2 rounded-xl shadow-md transition-all text-sm active:scale-95";
+        }
+
+        function disconnectBluetooth() {
+            if (bleDevice && bleDevice.gatt && bleDevice.gatt.connected) {
+                bleDevice.gatt.disconnect();
+            }
+            onBluetoothDisconnected();
+        }
+
+        function onBluetoothDisconnected() {
+            bleDevice = null;
+            gattServer = null;
+            characteristics = {};
+            isSimulatedBound = false;
+            pairingSimBox.classList.add('hidden');
+
+            bleBadge.textContent = "未連線";
+            bleBadge.className = "px-2.5 py-1 rounded-full text-xs font-semibold bg-gray-100 text-gray-500";
+            deviceNameEl.textContent = "-";
+            bindingStatus.textContent = "未綁定 (Unbound)";
+            bindingStatus.className = "font-semibold text-red-500";
+            statusDot.className = "w-2 h-2 rounded-full bg-slate-300";
+            batteryZone.classList.add('hidden');
+
+            btnConnectText.textContent = "連線 GoodLife 001";
+            btnConnect.className = "flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white font-bold px-5 py-2 rounded-xl shadow-md transition-all text-sm active:scale-95";
+
+            logGatt("安全藍牙加密通道已離線關閉。", "system");
+            showToast("已與血糖儀中斷安全連線");
+        }
+
+        // --- RACP (0x2A52) 指令與安全配對攔截 ---
+        async function sendRACPCommand(opCode, operator) {
+            if (!bleDevice || !bleDevice.gatt.connected) {
+                showToast("請先完成藍牙連線！", "error");
+                return;
+            }
+
+            // HMD/GoodLife 001 安全規格：首次嘗試 RACP 時必須先通過 6 位數安全配對與 AES 綁定
+            if (isSimulatorEnabled && !isSimulatedBound) {
+                logGatt("檢測到 0x2A52 寫入拒絕！原因：GATT 鏈結尚未完成 AES 配對。觸發配對流程...", "sec");
+                pendingRACPTask = { opCode, operator };
+                triggerSimulatedPairingProcedure();
+                return;
+            }
+
+            const buffer = new Uint8Array([opCode, operator]);
+            const hexStr = Array.from(buffer).map(b => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
+
+            logGatt(`[加密通道] 發送 RACP 指令 0x2A52: [${hexStr}]`, "tx");
+
+            if (isSimulatorEnabled) {
+                executeSimulatedRACP(opCode, operator);
+            } else {
+                if (characteristics.racp) {
+                    try {
+                        // 在真實 Android/Web 藍牙中，這一步會強制系統彈出 6 位數輸入框 (Passkey Entry)
+                        await characteristics.racp.writeValue(buffer);
+                        logGatt(`RACP 寫入成功。等待數據上載 (Indicate)`, "success");
+                    } catch (err) {
+                        logGatt(`RACP 寫入失敗: ${err.message}`, "err");
+                        showToast("寫入 RACP 失敗。如為首次連線，請確認已在系統彈窗輸入 6 位數密碼！", "error");
+                    }
+                }
+            }
+        }
+
+        // --- 模擬 GL001 實機配對密碼生成與驗證流程 ---
+        function triggerSimulatedPairingProcedure() {
+            // 隨機產生一組 6 位數配對密鑰
+            simulatedPasskey = String(Math.floor(Math.random() * 900000) + 100000);
+            
+            // 1. 血糖儀液晶螢幕顯示密碼
+            pairingSimBox.classList.remove('hidden');
+            meterLcdPin.textContent = simulatedPasskey;
+            phonePinInput.value = "";
+            pairingErrorMsg.classList.add('hidden');
+            
+            logGatt(`[GoodLife 001] 動態生成 6 位數隨機配對碼：${simulatedPasskey}。已顯示於螢幕上。`, "sec");
+            logGatt(`[Android 系統] 攔截 GATT 請求，已向畫面推送「輸入藍牙配對密鑰」系統彈框。`, "system");
+            
+            showToast("血糖儀螢幕已顯示配對碼，請在手機彈窗中輸入", "info");
+        }
+
+        function submitSimulatedPin() {
+            const userInput = phonePinInput.value.trim();
+            if (userInput === simulatedPasskey) {
+                // 配對成功！
+                isSimulatedBound = true;
+                pairingErrorMsg.classList.add('hidden');
+                pairingSimBox.classList.add('hidden');
+
+                bindingStatus.textContent = "已安全綁定 (Bound)";
+                bindingStatus.className = "font-semibold text-emerald-600";
+                
+                logGatt("配對成功！128-bit 鏈結密鑰已成功生成並儲存，已與 GoodLife 001 建立安全綁定！", "success");
+                showToast("安全配對綁定成功！", "success");
+
+                // 自動重新執行剛才被攔截的 RACP 任務
+                if (pendingRACPTask) {
+                    const task = pendingRACPTask;
+                    pendingRACPTask = null;
+                    setTimeout(() => {
+                        sendRACPCommand(task.opCode, task.operator);
+                    }, 500);
+                }
+            } else {
+                pairingErrorMsg.classList.remove('hidden');
+                logGatt("配對密鑰錯誤，AES 握手驗證失敗！", "err");
+                showToast("配對失敗，請重新確認數字！", "error");
+            }
+        }
+
+        // 模擬 RACP 歷史數據批次發送 (完全涵蓋 AC、PC 與 QC 品管液)
+        function executeSimulatedRACP(opCode, operator) {
+            if (opCode === 1) {
+                logGatt("正在通過加密通道下載儀器歷史紀錄...", "system");
+                
+                let dataToUpload = [];
+                if (operator === 1) { // All Records
+                    dataToUpload = [
+                        { val: 112, period: 'AC', sample: 'Capillary Whole blood', typeByte: 1, sec: 41 },
+                        { val: 185, period: 'PC', sample: 'Capillary Whole blood', typeByte: 1, sec: 42 },
+                        { val: 118, period: 'QC', sample: 'Control Solution', typeByte: 10, sec: 43 }, // 品管校正 QC (Type=10)
+                        { val: 88, period: 'Fasting', sample: 'Capillary Whole blood', typeByte: 1, sec: 44 }
+                    ];
+                } else if (operator === 5) { // Last Record
+                    dataToUpload = [
+                        { val: 215, period: 'PC', sample: 'Capillary Whole blood', typeByte: 1, sec: 45 }
+                    ];
+                } else if (operator === 6) { // First Record
+                    dataToUpload = [
+                        { val: 112, period: 'AC', sample: 'Capillary Whole blood', typeByte: 1, sec: 41 }
+                    ];
+                }
+
+                if (dataToUpload.length === 0) {
+                    setTimeout(() => {
+                        triggerRACPIndicateMock(6, 0, 1, 6); // Response No records
+                    }, 500);
+                    return;
+                }
+
+                dataToUpload.forEach((item, idx) => {
+                    setTimeout(() => {
+                        // Notify Measurement (0x2A18)
+                        addParsedRecord(item.val, item.period, `GL001 同步 (序號 ${item.sec})`, item.sample, item.typeByte);
+                        
+                        // 轉換為 Hex 日誌顯示 (QC 的 Type 位元為 0x0A)
+                        const rawHexMeas = generateFakeMeasurementHex(item.val, item.sec, item.typeByte);
+                        logGatt(`[AES Encrypted] Notify 2A18 (Measurement): [${rawHexMeas}]`, "rx");
+
+                        // Notify Context (0x2A34)
+                        setTimeout(() => {
+                            const rawHexCtx = generateFakeContextHex(item.period, item.sec);
+                            logGatt(`[AES Encrypted] Notify 2A34 (Context): [${rawHexCtx}]`, "rx");
+                        }, 100);
+
+                    }, (idx + 1) * 600);
+                });
+
+                // 結束發送，給予 RACP 指示
+                setTimeout(() => {
+                    triggerRACPIndicateMock(6, 0, 1, 1); // Success
+                }, (dataToUpload.length + 1) * 650);
+            }
+        }
+
+        function triggerRACPIndicateMock(op, operator, reqOp, respVal) {
+            logGatt(`[AES Encrypted] Indicate 2A52: [06 00 0${reqOp} 0${respVal}]`, "rx");
+            logGatt(`RACP 同步完成：歷史紀錄已成功同步至手機端。`, "success");
+        }
+
+
+        // --- 原生藍牙數據解析與處理 (符合 GLP 標準) ---
+        function handleGlucoseMeasurementNotify(event) {
+            const value = event.target.value;
+            try {
+                let flags = value.getUint8(0);
+                let sequenceNumber = value.getUint16(1, true);
+                let cursor = 10;
+
+                if ((flags & 0x01) > 0) cursor += 2; // skip offset
+
+                let concentration = 0;
+                if ((flags & 0x02) > 0) {
+                    const rawFloat = value.getUint16(cursor, true);
+                    const parsedFloat = parseSFloat(rawFloat);
+                    const unitIsMmol = (flags & 0x04) > 0;
+                    concentration = unitIsMmol ? Math.round(parsedFloat * 100000 * 18) : Math.round(parsedFloat * 100000);
+                    cursor += 2;
+                }
+
+                // 判斷是否為 QC 品管液測試 (Type = 10)
+                let sampleType = 1; // 預設末梢全血
+                let sampleStr = "Capillary Whole blood (末梢全血)";
+                let initialPeriod = "General";
+
+                if ((flags & 0x10) > 0) {
+                    const sampleByte = value.getUint8(cursor);
+                    sampleType = sampleByte & 0x0F;
+                    if (sampleType === 1) {
+                        sampleStr = "Capillary Whole blood (末梢全血)";
+                    } else if (sampleType === 10) {
+                        sampleStr = "Control Solution (QC 品管液檢測)";
+                        initialPeriod = "QC"; // 如果 Type 是 10，直接判定為 QC 品管
+                    }
+                }
+
+                addParsedRecord(concentration, initialPeriod, `GL001 同步 (序號 ${sequenceNumber})`, sampleStr, sampleType);
+                logGatt(`實機同步成功：序號 ${sequenceNumber} 為 ${concentration} mg/dL (${sampleStr})`, "success");
+
+            } catch (err) {
+                logGatt(`量測解析失敗: ${err.message}`, "err");
+            }
+        }
+
+        function handleGlucoseContextNotify(event) {
+            const value = event.target.value;
+            try {
+                let flags = value.getUint8(0);
+                let sequenceNumber = value.getUint16(1, true);
+                let cursor = 3;
+                let mealInfo = "General";
+
+                if ((flags & 0x02) > 0) {
+                    const mealByte = value.getUint8(cursor);
+                    // 1=Fasting, 2=BeforeMeal(AC), 3=AfterMeal(PC), 4=Bedtime
+                    if (mealByte === 1) mealInfo = "Fasting";
+                    if (mealByte === 2) mealInfo = "AC";
+                    if (mealByte === 3) mealInfo = "PC";
+                    if (mealByte === 4) mealInfo = "Bedtime";
+                }
+
+                // 查找對應紀錄更新其時段（如果是 QC 則不覆蓋其 QC 屬性）
+                const matched = records.find(r => r.notes && r.notes.includes(`序號 ${sequenceNumber}`));
+                if (matched && matched.period !== "QC") {
+                    matched.period = mealInfo;
+                    matched.notes += ` | ${translatePeriod(mealInfo)}`;
+                    saveToLocalStorage();
+                    updateUI();
+                }
+            } catch (err) {
+                logGatt(`Context 解析失敗: ${err.message}`, "err");
+            }
+        }
+
+        function handleRACPIndication(event) {
+            const value = event.target.value;
+            const opCode = value.getUint8(0);
+            const reqOpCode = value.getUint8(2);
+            const respValue = value.getUint8(3);
+
+            if (opCode === 6 && respValue === 1) {
+                logGatt(`RACP 指令 [0x${reqOpCode.toString(16)}] 指示：傳輸成功結束。`, "success");
+                showToast("數據同步完畢", "success");
+            }
+        }
+
+        function parseSFloat(val) {
+            let exponent = val >> 12;
+            let mantissa = val & 0x0FFF;
+            if (exponent >= 8) exponent -= 16;
+            if (mantissa >= 2048) mantissa -= 4096;
+            return mantissa * Math.pow(10, exponent);
+        }
+
+        // --- 儀表板與 Chart.js 處理 ---
+        function saveToLocalStorage() {
+            localStorage.setItem('gl_glucose_records', JSON.stringify(records));
+        }
+
+        function addParsedRecord(val, period, note, sample, typeByte = 1) {
+            const now = new Date();
+            const dateStr = now.toISOString().split('T')[0];
+            const timeStr = now.toTimeString().split(' ')[0].substring(0, 5);
+
+            const newRecord = {
+                id: 'rec-' + Date.now() + Math.floor(Math.random() * 1000),
+                glucose: parseInt(val),
+                date: dateStr,
+                time: timeStr,
+                period: period,
+                notes: note,
+                sample: sample,
+                typeByte: typeByte, // 1=全血, 10=品管液
+                timestamp: now.getTime()
+            };
+
+            records.unshift(newRecord);
+            saveToLocalStorage();
+            updateUI();
+        }
+
+        // 手動新增表單送出
+        function handleManualSubmit(e) {
+            e.preventDefault();
+            const val = document.getElementById('manual-glucose').value;
+            const period = document.getElementById('manual-period').value;
+            
+            let sampleStr = "Capillary Whole blood (末梢全血)";
+            let typeByte = 1;
+            
+            if (period === "QC") {
+                sampleStr = "Control Solution (QC 品管液檢測)";
+                typeByte = 10;
+            }
+
+            addParsedRecord(val, period, "手動補錄", sampleStr, typeByte);
+            
+            document.getElementById('manual-glucose').value = "";
+            showToast("手動補錄數據成功！", "success");
+        }
+
+        function generateGLMockData() {
+            const baseTime = Date.now();
+            const oneDay = 24 * 60 * 60 * 1000;
+            const periods = ['AC', 'PC', 'Fasting', 'Bedtime', 'QC'];
+            
+            for (let i = 0; i < 12; i++) {
+                const targetTime = baseTime - (i * 0.5 * oneDay);
+                const dateObj = new Date(targetTime);
+                const gVal = Math.floor(Math.random() * (155 - 75) + 75);
+                const p = periods[i % periods.length];
+
+                let sampleStr = "Capillary Whole blood (末梢全血)";
+                let typeByte = 1;
+
+                if (p === 'QC') {
+                    sampleStr = "Control Solution (QC 品管液檢測)";
+                    typeByte = 10;
+                }
+
+                records.push({
+                    id: 'mock-gl-' + i,
+                    glucose: gVal,
+                    date: dateObj.toISOString().split('T')[0],
+                    time: dateObj.toTimeString().split(' ')[0].substring(0, 5),
+                    period: p,
+                    notes: `GoodLife 歷史同步 (序號 ${50 - i})`,
+                    sample: sampleStr,
+                    typeByte: typeByte,
+                    timestamp: targetTime
+                });
+            }
+            records.sort((a, b) => b.timestamp - a.timestamp);
+            saveToLocalStorage();
+        }
+
+        // 更新全域 UI 統計資訊與報表
+        function updateUI() {
+            renderStatistics();
+            renderChart();
+            renderTable();
+        }
+
+        // 醫學級統計引擎：排除 QC (品管測試) 數據以計算精準 TIR 與平均血糖值
+        function renderStatistics() {
+            const statLatest = document.getElementById('stat-latest');
+            const statLatestTime = document.getElementById('stat-latest-time');
+            const statTotalCount = document.getElementById('stat-total-count');
+            const statAvg = document.getElementById('stat-avg');
+            const statAvgStatus = document.getElementById('stat-avg-status');
+            const statInRange = document.getElementById('stat-in-range');
+
+            // 1. 過濾出排除 QC 品管液的真實病患血糖數據
+            const humanRecords = records.filter(r => r.period !== 'QC' && r.typeByte !== 10);
+            statTotalCount.textContent = humanRecords.length;
+
+            if (records.length === 0) {
+                statLatest.textContent = "-";
+                statLatestTime.textContent = "暫無數據";
+                statAvg.textContent = "-";
+                statAvgStatus.textContent = "-";
+                statInRange.textContent = "-%";
+                return;
+            }
+
+            // 2. 最新一筆顯示（不論是否為 QC 皆在首頁告知，但會備註）
+            const latest = records[0];
+            statLatest.textContent = latest.glucose;
+            statLatestTime.textContent = `${latest.date} ${latest.time} (${translatePeriod(latest.period)})`;
+
+            if (humanRecords.length === 0) {
+                statAvg.textContent = "-";
+                statAvgStatus.textContent = "人體數據不足";
+                statInRange.textContent = "-%";
+                return;
+            }
+
+            // 3. 真實平均血糖值計算 (已排除 QC)
+            const sum = humanRecords.reduce((acc, r) => acc + r.glucose, 0);
+            const avg = Math.round(sum / humanRecords.length);
+            statAvg.textContent = avg;
+
+            if (avg < 70) {
+                statAvgStatus.textContent = "平均偏低";
+                statAvgStatus.className = "text-[10px] font-semibold text-rose-500 mt-1";
+            } else if (avg <= 130) {
+                statAvgStatus.textContent = "血糖控制優良";
+                statAvgStatus.className = "text-[10px] font-semibold text-emerald-600 mt-1";
+            } else {
+                statAvgStatus.textContent = "平均偏高";
+                statAvgStatus.className = "text-[10px] font-semibold text-amber-500 mt-1";
+            }
+
+            // 4. 真實目標範圍內時間 TIR (70 - 140 mg/dL，已排除 QC)
+            const inRange = humanRecords.filter(r => r.glucose >= 70 && r.glucose <= 140).length;
+            statInRange.textContent = `${Math.round((inRange / humanRecords.length) * 100)}%`;
+        }
+
+        // 渲染歷史日誌表格 (支援篩選 AC、PC、QC)
+        function renderTable() {
+            const tbody = document.getElementById('record-tbody');
+            const emptyState = document.getElementById('empty-state');
+            tbody.innerHTML = '';
+
+            let list = records;
+            if (filteredPeriod !== 'All') {
+                list = records.filter(r => r.period === filteredPeriod);
+            }
+
+            if (list.length === 0) {
+                emptyState.classList.remove('hidden');
+                return;
+            } else {
+                emptyState.classList.add('hidden');
+            }
+
+            list.forEach(rec => {
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-slate-50 transition-colors";
+
+                let glucoseStyle = "bg-emerald-50 text-emerald-700 border-emerald-200";
+                if (rec.period === "QC") {
+                    glucoseStyle = "bg-indigo-50 text-indigo-700 border-indigo-200";
+                } else if (rec.glucose < 70) {
+                    glucoseStyle = "bg-rose-100 text-rose-700 border-rose-300 animate-pulse";
+                } else if (rec.glucose > 140) {
+                    glucoseStyle = "bg-amber-50 text-amber-700 border-amber-200";
+                }
+
+                tr.innerHTML = `
+                    <td class="py-3 pl-2">
+                        <div class="font-bold text-slate-700">${rec.notes || '-'}</div>
+                        <div class="text-[10px] text-slate-400 font-mono-custom">${rec.date} ${rec.time}</div>
+                    </td>
+                    <td class="py-3">
+                        <span class="px-2.5 py-1 rounded-full text-xs font-semibold ${getPeriodStyle(rec.period)}">
+                            ${translatePeriod(rec.period)}
+                        </span>
+                    </td>
+                    <td class="py-3">
+                        <span class="px-3 py-1 rounded-lg border text-xs font-bold ${glucoseStyle}">
+                            ${rec.glucose} <span class="text-[9px] opacity-80">mg/dL</span>
+                        </span>
+                    </td>
+                    <td class="py-3 text-xs text-slate-500 max-w-[160px] truncate">
+                        ${rec.sample || 'Capillary Whole blood'}
+                    </td>
+                    <td class="py-3 text-right pr-2">
+                        <button onclick="deleteRecord('${rec.id}')" class="text-slate-300 hover:text-red-500 p-1 rounded hover:bg-red-50 transition-colors inline-flex justify-center items-center">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                        </button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        // 事件標籤 CSS 樣式映射
+        function getPeriodStyle(period) {
+            const map = {
+                'AC': 'bg-blue-50 text-blue-600 border border-blue-100',       // AC 餐前
+                'PC': 'bg-orange-50 text-orange-600 border border-orange-100', // PC 餐後
+                'QC': 'bg-purple-100 text-purple-700 border border-purple-200 font-bold', // QC 品管液
+                'Fasting': 'bg-cyan-50 text-cyan-600 border border-cyan-100',
+                'Bedtime': 'bg-indigo-50 text-indigo-600 border border-indigo-100',
+                'General': 'bg-slate-100 text-slate-600 border border-slate-200'
+            };
+            return map[period] || 'bg-gray-100 text-gray-600';
+        }
+
+        // 中英翻譯
+        function translatePeriod(period) {
+            const map = { 
+                'AC': '餐前 (AC)', 
+                'PC': '餐後 (PC)', 
+                'QC': '品管測試 (QC)', 
+                'Fasting': '空腹', 
+                'Bedtime': '睡前', 
+                'General': '隨機' 
+            };
+            return map[period] || period;
+        }
+
+        function deleteRecord(id) {
+            records = records.filter(r => r.id !== id);
+            saveToLocalStorage();
+            updateUI();
+            showToast("紀錄已刪除");
+        }
+
+        // 過濾表單
+        function filterRecords(p) {
+            filteredPeriod = p;
+            document.querySelectorAll('.btn-filter').forEach(btn => {
+                if (btn.getAttribute('data-filter') === p) {
+                    btn.className = "btn-filter px-3 py-1 rounded-full text-xs font-medium bg-emerald-500 text-white";
+                } else {
+                    btn.className = "btn-filter px-3 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200";
+                }
+            });
+            renderTable();
+        }
+
+        function setChartRange(d) {
+            chartDaysRange = d;
+            document.querySelectorAll('[id^="range-"]').forEach(btn => {
+                if (btn.id === `range-${d}`) {
+                    btn.className = "px-3 py-1.5 rounded-md bg-white text-emerald-600 shadow-sm transition-all";
+                } else {
+                    btn.className = "px-3 py-1.5 rounded-md text-slate-500 hover:text-slate-700 transition-all";
+                }
+            });
+            renderChart();
+        }
+
+        // 渲染趨勢圖 (圖表端會自動剔除 QC 校正值，只呈現人體真實血糖曲線，以防極端 QC 值破壞趨勢走向)
+        function renderChart() {
+            const ctx = document.getElementById('glucoseChart').getContext('2d');
+            const now = Date.now();
+            const oneDay = 24 * 60 * 60 * 1000;
+
+            // 剔除 QC 數據
+            const plotData = [...records]
+                .filter(r => r.period !== 'QC' && (now - r.timestamp) <= chartDaysRange * oneDay)
+                .reverse();
+
+            const labels = plotData.map(r => `${r.date.split('-')[1]}/${r.date.split('-')[2]} ${r.time}`);
+            const values = plotData.map(r => r.glucose);
+            const colors = plotData.map(r => {
+                if (r.glucose < 70) return '#f43f5e'; // 低血糖紅
+                if (r.glucose > 140) return '#f59e0b'; // 高血糖橘
+                return '#10b981'; // 正常綠
+            });
+
+            if (chartInstance) chartInstance.destroy();
+
+            chartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: values,
+                        borderColor: '#10b981',
+                        borderWidth: 2,
+                        backgroundColor: 'rgba(16, 185, 129, 0.05)',
+                        fill: true,
+                        tension: 0.15,
+                        pointBackgroundColor: colors,
+                        pointRadius: 4.5
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { 
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const index = context.dataIndex;
+                                    const item = plotData[index];
+                                    return ` 血糖: ${context.parsed.y} mg/dL (${translatePeriod(item.period)})`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: { min: 40, max: 240, grid: { color: '#f1f5f9' } },
+                        x: { grid: { display: false } }
+                    }
+                }
+            });
+        }
+
+        // 模擬廣播與封包生成器 (支援 QC 品管液 Byte 0x0A)
+        function generateFakeMeasurementHex(val, seq, typeByte) {
+            const flag = 0x12; // Base Time, Type & Location present
+            const seqL = seq & 0xFF;
+            const seqH = (seq >> 8) & 0xFF;
+            const glucoseKgLHex = 0x3000 | (val & 0xFFF); // SFLOAT 
+            const typeHex = typeByte & 0xFF; // 0x0A 代表 Control Solution (QC)
+            
+            const arr = [flag, seqL, seqH, 0xE2, 0x07, 0x0A, 0x09, 0x0C, 0x1E, 0x00, glucoseKgLHex & 0xFF, (glucoseKgLHex >> 8) & 0xFF, typeHex];
+            return arr.map(b => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
+        }
+
+        // 模擬藍牙 Context 封包數據
+        function generateFakeContextHex(period, seq) {
+            const flag = 0x02; // Meal Present
+            const seqL = seq & 0xFF;
+            const seqH = (seq >> 8) & 0xFF;
+            
+            let mealVal = 0x05; // General / Unknown
+            if (period === 'Fasting') mealVal = 0x01;
+            if (period === 'AC') mealVal = 0x02; // Before Meal
+            if (period === 'PC') mealVal = 0x03; // After Meal
+            if (period === 'Bedtime') mealVal = 0x04;
+            if (period === 'QC') mealVal = 0x05; // 品管液
+
+            const arr = [flag, seqL, seqH, mealVal];
+            return arr.map(b => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
+        }
+
+        // 模擬單次通知接收
+        function triggerHMDNotify(val, period, sample, typeByte) {
+            if (!bleDevice || !bleDevice.gatt.connected) {
+                showToast("請先完成藍牙連線！", "error");
+                return;
+            }
+            if (isSimulatorEnabled && !isSimulatedBound) {
+                showToast("請先發起歷史紀錄讀取並完成安全配對綁定！", "error");
+                return;
+            }
+            const randSeq = Math.floor(Math.random() * 50) + 50;
+            addParsedRecord(val, period, `即時量測 (序號 ${randSeq})`, sample, typeByte);
+            
+            const rawHexMeas = generateFakeMeasurementHex(val, randSeq, typeByte);
+            logGatt(`[AES Encrypted] Notify 2A18 (Measurement): [${rawHexMeas}]`, "rx");
+
+            setTimeout(() => {
+                const rawHexCtx = generateFakeContextHex(period, randSeq);
+                logGatt(`[AES Encrypted] Notify 2A34 (Context): [${rawHexCtx}]`, "rx");
+                showToast(`成功接收到 ${translatePeriod(period)} 量測: ${val} mg/dL`, "success");
+            }, 150);
+        }
+    </script>
+</body>
+</html>
